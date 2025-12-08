@@ -434,12 +434,12 @@ function UILibrary.Load(GUITitle)
 			HiddenLabel.Parent = LabelForeground
 		end
 		
-		function PageLibrary.AddDropdown(Text, ConfigurationArray, Callback)
+function PageLibrary.AddDropdown(Text, ConfigurationArray, Callback)
     local DropdownArray = ConfigurationArray or {}
-    local MultiSelect = DropdownArray.Multipleselection == true
-    DropdownArray.Multipleselection = nil  -- remove so the loop doesn't treat it as an option
+    local Multi = DropdownArray.Multipleselection == true
+    DropdownArray.Multipleselection = nil -- remove the key so it doesn't create a button
 
-    local Selected = {} -- for multi select values
+    local Selected = {} -- multi-select table
 
     local DropdownToggle = false
 
@@ -473,25 +473,24 @@ function UILibrary.Load(GUITitle)
 
     for OptionIndex, Option in next, DropdownArray do
         PageLibrary.AddButton(Option, function()
-            if MultiSelect then
-                -- toggle
+            if Multi then
+                -- toggle selection
                 if Selected[Option] then
                     Selected[Option] = nil
                 else
                     Selected[Option] = true
                 end
 
-                -- convert table to comma text
-                local Out = {}
+                -- build label
+                local out = {}
                 for v,_ in next, Selected do
-                    table.insert(Out, v)
+                    table.insert(out, v)
                 end
 
-                DropdownLabel.Text = Text..": "..table.concat(Out, ", ")
-                Callback(Out)
+                DropdownLabel.Text = Text..": "..table.concat(out, ", ")
+                Callback(out)
 
             else
-                -- single select
                 DropdownLabel.Text = Text..": "..Option
                 Callback(Option)
             end
@@ -503,6 +502,7 @@ function UILibrary.Load(GUITitle)
         Tween(DropdownContainer, {Size = DropdownToggle and UDim2.new(1,0,0,20+(#DropdownArray*20)) or UDim2.new(1,0,0,20)})
         Tween(DropdownExpander, {Rotation = DropdownToggle and 135 or 0})
     end)
+end
 
 		
 		function PageLibrary.AddColourPicker(Text, DefaultColour, Callback)
