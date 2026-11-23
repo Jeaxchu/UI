@@ -1,25 +1,32 @@
 --[[
-	NovaUI  -  a clean, modern UI library for Roblox (Luau)
+	NovaUI  -  clean, modern Roblox UI library (Luau)
 
 	SETUP
-	  1. Insert a ModuleScript into ReplicatedStorage, name it "NovaUI", paste this file in.
-	  2. Require it from a LocalScript (e.g. StarterPlayerScripts). See NovaUI_Demo.client.lua.
+	  1. ModuleScript named "NovaUI" in ReplicatedStorage, paste this file in.
+	  2. Require it from a LocalScript (see NovaUI_Demo.client.lua).
 
-	QUICK START
-	  local NovaUI = require(game.ReplicatedStorage.NovaUI)
-	  local win = NovaUI:CreateWindow({ Title = "My Game", Subtitle = "v1.0" })
-	  local tab = win:AddTab("Main", "🏠")
-	  local sec = tab:AddSection("Controls")
-	  sec:AddButton({ Text = "Hello", Callback = function() win:Notify({ Title = "Hi!" }) end })
+	USAGE
+	  local UILibrary = require(game.ReplicatedStorage.NovaUI)
+	  local Tabs = UILibrary.Load("My GUI")              -- optional 2nd arg: {Theme=, Accent=, Subtitle=, ToggleKey=, Size=}
+	  local Page = Tabs.AddPage("Main", true, "🏠")      -- (Title, SearchBar = true, Icon)
 
-	COMPONENTS (all on a Section)
-	  AddLabel, AddButton, AddToggle, AddSlider, AddDropdown, AddInput,
-	  AddKeybind, AddProgress, AddDivider
-	WINDOW
-	  :AddTab  :Notify  :Dialog  :Show  :Hide  :Toggle  :SetTitle  :Destroy
-	GLOBAL
-	  NovaUI:SetTheme("Dark" | "Light" | "Ocean" | "Rose" | table)
-	  NovaUI:SetAccent(Color3)
+	  Page.AddButton("Text", function() end)             -- 3rd arg optional: "Primary" | "Secondary" | "Danger"
+	  Page.AddLabel("Text")
+	  Page.AddToggle("Text", false, function(on) end)
+	  Page.AddSlider("Text", {Min = 0, Max = 100, Def = 50}, function(v) end)
+	  Page.AddDropdown("Text", {"A", "B", "C", Multipleselection = false}, function(choice) end)
+	  Page.AddColourPicker("Text", Color3.fromRGB(255,255,255), function(color) end)
+	  Page.AddInput("Text", "placeholder", function(text) end)
+	  Page.AddKeybind("Text", Enum.KeyCode.Q, function() end)
+	  Page.AddProgress("Text", 0.5)
+	  Page.AddDivider()
+
+	  Tabs.Notify({Title=, Content=, Type="Info"|"Success"|"Warning"|"Error", Duration=})
+	  Tabs.Dialog({Title=, Content=, Buttons={{Text=, Style=, Callback=}}})
+	  Tabs.Show() Tabs.Hide() Tabs.Toggle() Tabs.Destroy()
+	  UILibrary.SetTheme("Dark"|"Light"|"Ocean"|"Rose")  UILibrary.SetAccent(Color3)
+
+	Every Add* function also returns a control with :Set() / :Get() where that makes sense.
 ]]
 
 local TweenService = game:GetService("TweenService")
@@ -88,6 +95,7 @@ NovaUI.Themes = {
 
 local currentTheme = NovaUI.Themes.Dark
 local themeBinds = {}
+local windows = {}
 
 local WHITE = Color3.new(1, 1, 1)
 local BLACK = Color3.new(0, 0, 0)
@@ -101,7 +109,7 @@ local function onTheme(inst, fn)
 	table.insert(themeBinds, { inst = inst, fn = fn })
 end
 
-function NovaUI:SetTheme(theme)
+function NovaUI.SetTheme(theme)
 	if type(theme) == "string" then
 		theme = NovaUI.Themes[theme]
 	end
@@ -119,13 +127,13 @@ function NovaUI:SetTheme(theme)
 	end
 end
 
-function NovaUI:SetAccent(color)
+function NovaUI.SetAccent(color)
 	local copy = {}
 	for k, v in pairs(currentTheme) do
 		copy[k] = v
 	end
 	copy.Accent = color
-	NovaUI:SetTheme(copy)
+	NovaUI.SetTheme(copy)
 end
 
 --------------------------------------------------------------------------
@@ -568,7 +576,14 @@ end
 function Section:AddDropdown(o)
 	o = o or {}
 	local options = o.Options or {}
-	local selected = o.Default
+	local multi = o.Multi == true
+	local selected = (not multi) and o.Default or nil
+	local picked = {}
+	if multi and type(o.Default) == "table" then
+		for _, v in ipairs(o.Default) do
+			picked[v] = true
+		end
+	end
 	local open = false
 	local ITEM_H = 30
 	local HEAD_H = 36
@@ -586,17 +601,18 @@ function Section:AddDropdown(o)
 	stroke(head, "Border")
 	local label = new("TextLabel", {
 		Position = UDim2.new(0, 12, 0, 0),
-		Size = UDim2.new(0.45, 0, 1, 0),
+		Size = UDim2.new(0.4, 0, 1, 0),
 		Text = o.Text or "Dropdown",
 		Font = FONT_MED,
 		TextXAlignment = Enum.TextXAlignment.Left,
+		TextTruncate = Enum.TextTruncate.AtEnd,
 		Parent = head,
 	})
 	color(label, "TextColor3", "Text")
 	local valueLbl = new("TextLabel", {
 		AnchorPoint = Vector2.new(1, 0),
 		Position = UDim2.new(1, -30, 0, 0),
-		Size = UDim2.new(0.45, 0, 1, 0),
+		Size = UDim2.new(0.5, 0, 1, 0),
 		TextXAlignment = Enum.TextXAlignment.Right,
 		TextTruncate = Enum.TextTruncate.AtEnd,
 		Parent = head,
@@ -627,7 +643,7 @@ function Section:AddDropdown(o)
 	list(listFrame, 2)
 
 	local function listHeight()
-		return math.min(#options, 5) * (ITEM_H + 2) + 6
+		return math.min(#options, 5) * (ITEM_H + 2) + 10
 	end
 	local function setOpen(v)
 		open = v
@@ -637,9 +653,39 @@ function Section:AddDropdown(o)
 		tween(arrow, { Rotation = open and 180 or 0 }, 0.2)
 	end
 
-	local obj = { Instance = box }
+	local function pickedList()
+		local out = {}
+		for _, opt in ipairs(options) do
+			if picked[opt] then
+				table.insert(out, opt)
+			end
+		end
+		return out
+	end
+	local function isSelected(opt)
+		if multi then
+			return picked[opt] == true
+		end
+		return opt == selected
+	end
 	local function renderValue()
-		valueLbl.Text = selected ~= nil and tostring(selected) or (o.Placeholder or "Select…")
+		local placeholder = o.Placeholder or "Select…"
+		if multi then
+			local names = {}
+			for _, opt in ipairs(pickedList()) do
+				table.insert(names, tostring(opt))
+			end
+			valueLbl.Text = #names > 0 and table.concat(names, ", ") or placeholder
+		else
+			valueLbl.Text = selected ~= nil and tostring(selected) or placeholder
+		end
+	end
+
+	local refreshers = {}
+	local function refresh()
+		for _, fn in ipairs(refreshers) do
+			fn()
+		end
 	end
 	local function rebuild()
 		for _, c in ipairs(listFrame:GetChildren()) do
@@ -647,6 +693,7 @@ function Section:AddDropdown(o)
 				c:Destroy()
 			end
 		end
+		refreshers = {}
 		for i, opt in ipairs(options) do
 			local b = new("TextButton", {
 				Size = UDim2.new(1, 0, 0, ITEM_H),
@@ -673,13 +720,14 @@ function Section:AddDropdown(o)
 			local hover = false
 			local function render()
 				local th = currentTheme
-				local isSel = opt == selected
+				local isSel = isSelected(opt)
 				b.BackgroundColor3 = th.Border
 				b.BackgroundTransparency = hover and 0.4 or 1
 				t.TextColor3 = isSel and th.Accent or th.Text
 				check.TextColor3 = th.Accent
 				check.Visible = isSel
 			end
+			table.insert(refreshers, render)
 			onTheme(b, render)
 			b.MouseEnter:Connect(function()
 				hover = true
@@ -690,11 +738,18 @@ function Section:AddDropdown(o)
 				render()
 			end)
 			b.MouseButton1Click:Connect(function()
-				selected = opt
-				renderValue()
-				setOpen(false)
-				rebuild()
-				fire(o.Callback, selected)
+				if multi then
+					picked[opt] = (not picked[opt]) or nil
+					renderValue()
+					refresh()
+					fire(o.Callback, pickedList())
+				else
+					selected = opt
+					renderValue()
+					refresh()
+					setOpen(false)
+					fire(o.Callback, selected)
+				end
 			end)
 		end
 	end
@@ -704,20 +759,36 @@ function Section:AddDropdown(o)
 		setOpen(not open)
 	end)
 
+	local obj = { Instance = box }
 	function obj:Set(v, silent)
-		selected = v
+		if multi then
+			picked = {}
+			if type(v) == "table" then
+				for _, x in ipairs(v) do
+					picked[x] = true
+				end
+			end
+		else
+			selected = v
+		end
 		renderValue()
-		rebuild()
+		refresh()
 		if not silent then
-			fire(o.Callback, selected)
+			fire(o.Callback, multi and pickedList() or selected)
 		end
 	end
 	function obj:Get()
-		return selected
+		return multi and pickedList() or selected
 	end
 	function obj:SetOptions(newOptions)
 		options = newOptions or {}
-		if selected ~= nil and not table.find(options, selected) then
+		if multi then
+			for k in pairs(picked) do
+				if not table.find(options, k) then
+					picked[k] = nil
+				end
+			end
+		elseif selected ~= nil and not table.find(options, selected) then
 			selected = nil
 		end
 		renderValue()
@@ -725,6 +796,118 @@ function Section:AddDropdown(o)
 		if open then
 			setOpen(true)
 		end
+	end
+	return obj
+end
+
+local ColourNames = {
+	white = Color3.fromRGB(255, 255, 255),
+	black = Color3.fromRGB(0, 0, 0),
+	red = Color3.fromRGB(239, 68, 68),
+	green = Color3.fromRGB(34, 197, 94),
+	blue = Color3.fromRGB(59, 130, 246),
+	yellow = Color3.fromRGB(250, 204, 21),
+	orange = Color3.fromRGB(249, 115, 22),
+	purple = Color3.fromRGB(168, 85, 247),
+	pink = Color3.fromRGB(236, 72, 153),
+	cyan = Color3.fromRGB(34, 211, 238),
+}
+local function toColor3(v)
+	if typeof(v) == "Color3" then
+		return v
+	elseif type(v) == "table" then
+		return Color3.fromRGB(v[1] or 255, v[2] or 255, v[3] or 255)
+	elseif type(v) == "string" then
+		return ColourNames[v:lower()] or WHITE
+	end
+	return WHITE
+end
+
+function Section:AddColourPicker(o)
+	o = o or {}
+	local col = toColor3(o.Default)
+	local open = false
+	local HEAD_H = 34
+	local BODY_H = 3 * 46 + 2 * 4
+
+	local box = new("Frame", {
+		Size = UDim2.new(1, 0, 0, HEAD_H),
+		BackgroundTransparency = 1,
+		ClipsDescendants = true,
+		LayoutOrder = self:_order(),
+		Parent = self.Items,
+	})
+	local head = new("TextButton", { Size = UDim2.new(1, 0, 0, HEAD_H), BackgroundTransparency = 1, Parent = box })
+	local label = new("TextLabel", {
+		Size = UDim2.new(1, -60, 1, 0),
+		Text = o.Text or "Colour",
+		Font = FONT_MED,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Parent = head,
+	})
+	color(label, "TextColor3", "Text")
+	local swatch = new("Frame", {
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, 0, 0.5, 0),
+		Size = UDim2.fromOffset(40, 22),
+		BackgroundColor3 = col,
+		Parent = head,
+	})
+	corner(swatch, 6)
+	stroke(swatch, "Border")
+
+	local body = new("Frame", {
+		Position = UDim2.new(0, 0, 0, HEAD_H + 6),
+		Size = UDim2.new(1, 0, 0, BODY_H),
+		BackgroundTransparency = 1,
+		Parent = box,
+	})
+	list(body, 4)
+	local sub = setmetatable({ Items = body, Window = self.Window, _n = 0 }, Section)
+
+	local function comps()
+		return math.floor(col.R * 255 + 0.5), math.floor(col.G * 255 + 0.5), math.floor(col.B * 255 + 0.5)
+	end
+	local function emit()
+		swatch.BackgroundColor3 = col
+		fire(o.Callback, col)
+	end
+	local r0, g0, b0 = comps()
+	local rs = sub:AddSlider({ Text = "Red", Min = 0, Max = 255, Default = r0, Callback = function(v)
+		local _, g, b = comps()
+		col = Color3.fromRGB(v, g, b)
+		emit()
+	end })
+	local gs = sub:AddSlider({ Text = "Green", Min = 0, Max = 255, Default = g0, Callback = function(v)
+		local r, _, b = comps()
+		col = Color3.fromRGB(r, v, b)
+		emit()
+	end })
+	local bs = sub:AddSlider({ Text = "Blue", Min = 0, Max = 255, Default = b0, Callback = function(v)
+		local r, g = comps()
+		col = Color3.fromRGB(r, g, v)
+		emit()
+	end })
+
+	head.MouseButton1Click:Connect(function()
+		open = not open
+		tween(box, { Size = UDim2.new(1, 0, 0, open and (HEAD_H + 6 + BODY_H) or HEAD_H) }, 0.22)
+	end)
+
+	local obj = { Instance = box }
+	function obj:Set(c, silent)
+		col = toColor3(c)
+		swatch.BackgroundColor3 = col
+		local r, g, b = comps()
+		rs:Set(r, true)
+		gs:Set(g, true)
+		bs:Set(b, true)
+		if not silent then
+			fire(o.Callback, col)
+		end
+	end
+	function obj:Get()
+		return col
 	end
 	return obj
 end
@@ -1283,17 +1466,17 @@ function Window:Dialog(o)
 	end
 end
 
-function NovaUI:CreateWindow(o)
+function NovaUI.CreateWindow(o)
 	o = o or {}
 	local title = o.Title or "NovaUI"
 	local subtitle = o.Subtitle or ""
 	local size = o.Size or Vector2.new(600, 400)
 	local toggleKey = o.ToggleKey or Enum.KeyCode.RightShift
 	if o.Theme then
-		NovaUI:SetTheme(o.Theme)
+		NovaUI.SetTheme(o.Theme)
 	end
 	if o.Accent then
-		NovaUI:SetAccent(o.Accent)
+		NovaUI.SetAccent(o.Accent)
 	end
 
 	local player = Players.LocalPlayer
@@ -1304,6 +1487,12 @@ function NovaUI:CreateWindow(o)
 		_notifN = 0,
 		_baseScale = 1,
 	}, Window)
+	if windows[title] then
+		pcall(function()
+			windows[title]:Destroy()
+		end)
+	end
+	windows[title] = self
 
 	local gui = new("ScreenGui", {
 		Name = "NovaUI_" .. title,
@@ -1582,6 +1771,222 @@ function NovaUI:CreateWindow(o)
 	tween(uiScale, { Scale = self._baseScale }, 0.3, Enum.EasingStyle.Back)
 
 	return self
+end
+
+--------------------------------------------------------------------------
+-- UILibrary-style API:  Load -> AddPage -> AddButton / AddToggle / ...
+--------------------------------------------------------------------------
+
+function NovaUI.Load(title, options)
+	local opts = {}
+	for k, v in pairs(options or {}) do
+		opts[k] = v
+	end
+	opts.Title = title or "NovaUI"
+	local window = NovaUI.CreateWindow(opts)
+
+	local TabLibrary = { Window = window }
+
+	function TabLibrary.AddPage(pageTitle, searchBar, icon)
+		if searchBar == nil then
+			searchBar = true
+		end
+		local tab = window:AddTab(pageTitle, icon)
+		local page = tab.Page
+		local hosts = {}
+		local order = 0
+		local function nextOrder()
+			order += 1
+			return order
+		end
+
+		if searchBar then
+			local bar = new("Frame", { Size = UDim2.new(1, 0, 0, 34), LayoutOrder = 0, Parent = page })
+			corner(bar, 10)
+			color(bar, "BackgroundColor3", "Surface")
+			local sk = stroke(bar, "Border")
+			local ic = new("TextLabel", {
+				Position = UDim2.new(0, 12, 0, 0),
+				Size = UDim2.fromOffset(18, 34),
+				Text = "🔍",
+				TextSize = 13,
+				Parent = bar,
+			})
+			color(ic, "TextColor3", "SubText")
+			local box = new("TextBox", {
+				Position = UDim2.new(0, 36, 0, 0),
+				Size = UDim2.new(1, -46, 1, 0),
+				PlaceholderText = "Search…",
+				TextXAlignment = Enum.TextXAlignment.Left,
+				ClipsDescendants = true,
+				Parent = bar,
+			})
+			color(box, "TextColor3", "Text")
+			color(box, "PlaceholderColor3", "SubText")
+			box.Focused:Connect(function()
+				tween(sk, { Color = currentTheme.Accent }, 0.15)
+			end)
+			box.FocusLost:Connect(function()
+				tween(sk, { Color = currentTheme.Border }, 0.15)
+			end)
+			box:GetPropertyChangedSignal("Text"):Connect(function()
+				local q = string.lower(box.Text)
+				for _, h in ipairs(hosts) do
+					if h.searchable then
+						h.frame.Visible = (q == "") or (string.find(string.lower(h.name), q, 1, true) ~= nil)
+					end
+				end
+			end)
+		end
+
+		-- every element lives in its own "host" so search can show/hide it
+		local function host(text, kind, carded, searchable)
+			text = tostring(text)
+			local frame = new("Frame", {
+				Name = text .. kind,
+				Size = UDim2.new(1, 0, 0, 0),
+				AutomaticSize = Enum.AutomaticSize.Y,
+				BackgroundTransparency = 1,
+				LayoutOrder = nextOrder(),
+				Parent = page,
+			})
+			if carded then
+				frame.BackgroundTransparency = 0
+				corner(frame, 10)
+				color(frame, "BackgroundColor3", "Surface")
+				stroke(frame, "Border")
+				pad(frame, 14, 6, 14, 6)
+			end
+			local items = new("Frame", {
+				Size = UDim2.new(1, 0, 0, 0),
+				AutomaticSize = Enum.AutomaticSize.Y,
+				BackgroundTransparency = 1,
+				Parent = frame,
+			})
+			list(items, 6)
+			table.insert(hosts, { frame = frame, name = text, searchable = searchable })
+			return setmetatable({ Items = items, Window = window, Tab = tab, _n = 0 }, Section)
+		end
+
+		local PageLibrary = {}
+
+		function PageLibrary.AddButton(text, callback, style)
+			return host(text, "BUTTON", false, true):AddButton({
+				Text = tostring(text),
+				Callback = callback,
+				Style = type(style) == "string" and style or nil,
+			})
+		end
+
+		function PageLibrary.AddLabel(text)
+			return host(text, "LABEL", false, false):AddLabel(tostring(text))
+		end
+
+		function PageLibrary.AddDivider()
+			return host("", "DIVIDER", false, false):AddDivider()
+		end
+
+		function PageLibrary.AddToggle(text, default, callback)
+			return host(text, "TOGGLE", true, true):AddToggle({
+				Text = tostring(text),
+				Default = default,
+				Callback = callback,
+			})
+		end
+
+		function PageLibrary.AddSlider(text, cfg, callback)
+			cfg = cfg or {}
+			local min = cfg.Minimum or cfg.minimum or cfg.Min or cfg.min or 0
+			local max = cfg.Maximum or cfg.maximum or cfg.Max or cfg.max or 100
+			local def = cfg.Default or cfg.default or cfg.Def or cfg.def
+			if min > max then
+				min, max = max, min
+			end
+			return host(text, "SLIDER", true, true):AddSlider({
+				Text = tostring(text),
+				Min = min,
+				Max = max,
+				Default = def,
+				Increment = cfg.Increment or cfg.increment or 1,
+				Suffix = cfg.Suffix or cfg.suffix,
+				Callback = callback,
+			})
+		end
+
+		function PageLibrary.AddDropdown(text, cfg, callback)
+			cfg = cfg or {}
+			local opts2 = {}
+			for _, v in ipairs(cfg) do
+				table.insert(opts2, v)
+			end
+			local multi = cfg.Multipleselection == true or cfg.MultipleSelection == true or cfg.Multi == true
+			return host(text, "DROPDOWN", false, true):AddDropdown({
+				Text = tostring(text),
+				Options = opts2,
+				Multi = multi,
+				Default = cfg.Default,
+				Placeholder = cfg.Placeholder,
+				Callback = callback,
+			})
+		end
+
+		function PageLibrary.AddColourPicker(text, default, callback)
+			return host(text, "COLOURPICKER", true, true):AddColourPicker({
+				Text = tostring(text),
+				Default = default,
+				Callback = callback,
+			})
+		end
+		PageLibrary.AddColorPicker = PageLibrary.AddColourPicker
+
+		function PageLibrary.AddInput(text, placeholder, callback, numeric)
+			return host(text, "INPUT", true, true):AddInput({
+				Text = tostring(text),
+				Placeholder = placeholder,
+				Numeric = numeric,
+				Callback = callback,
+			})
+		end
+
+		function PageLibrary.AddKeybind(text, default, callback, onChanged)
+			return host(text, "KEYBIND", true, true):AddKeybind({
+				Text = tostring(text),
+				Default = default,
+				Callback = callback,
+				OnChanged = onChanged,
+			})
+		end
+
+		function PageLibrary.AddProgress(text, value)
+			return host(text, "PROGRESS", true, true):AddProgress({ Text = tostring(text), Value = value })
+		end
+
+		return PageLibrary
+	end
+
+	function TabLibrary.Notify(o)
+		window:Notify(o)
+	end
+	function TabLibrary.Dialog(o)
+		window:Dialog(o)
+	end
+	function TabLibrary.Show()
+		window:Show()
+	end
+	function TabLibrary.Hide()
+		window:Hide()
+	end
+	function TabLibrary.Toggle()
+		window:Toggle()
+	end
+	function TabLibrary.SetTitle(t, sub)
+		window:SetTitle(t, sub)
+	end
+	function TabLibrary.Destroy()
+		window:Destroy()
+	end
+
+	return TabLibrary
 end
 
 return NovaUI
