@@ -19,7 +19,13 @@
 	  Page.AddInput("Text", "placeholder", function(text) end)
 	  Page.AddKeybind("Text", Enum.KeyCode.Q, function() end)
 	  Page.AddProgress("Text", 0.5)
-	  Page.AddDivider()
+	  Page.AddCheckbox("Text", false, function(on) end)
+	  Page.AddButtonRow({ {Text="A", Callback=fn}, {Text="B", Style="Primary", Callback=fn} })
+	  Page.AddSection("Header")   Page.AddDivider()
+
+	  Tabs.AddSettingsPage()                              -- theme, accent, toggle key, resize, config, close
+	  Tabs.GetConfig() / Tabs.LoadConfig(t) / Tabs.ExportConfig() / Tabs.ImportConfig(json)
+	  Tabs.SetMinimized(bool)  Tabs.Resize(w, h)  Tabs.SetToggleKey(Enum.KeyCode.X)
 
 	  Tabs.Notify({Title=, Content=, Type="Info"|"Success"|"Warning"|"Error", Duration=})
 	  Tabs.Dialog({Title=, Content=, Buttons={{Text=, Style=, Callback=}}})
@@ -32,12 +38,13 @@
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 local TextService = game:GetService("TextService")
+local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
 
 local NovaUI = {}
 NovaUI.__index = NovaUI
-NovaUI.Version = "1.0.0"
+NovaUI.Version = "1.1.0"
 
 --------------------------------------------------------------------------
 -- Themes
@@ -93,7 +100,40 @@ NovaUI.Themes = {
 	}),
 }
 
+NovaUI.Themes.Midnight = mk({
+	Background = Color3.fromRGB(5, 5, 8),
+	Sidebar = Color3.fromRGB(9, 9, 14),
+	Surface = Color3.fromRGB(14, 14, 22),
+	Elevated = Color3.fromRGB(22, 22, 34),
+	Border = Color3.fromRGB(34, 34, 52),
+	Text = Color3.fromRGB(236, 236, 248),
+	SubText = Color3.fromRGB(130, 130, 160),
+	Accent = Color3.fromRGB(139, 92, 246),
+})
+NovaUI.Themes.Forest = mk({
+	Background = Color3.fromRGB(12, 18, 15),
+	Sidebar = Color3.fromRGB(16, 25, 20),
+	Surface = Color3.fromRGB(21, 32, 26),
+	Elevated = Color3.fromRGB(30, 45, 37),
+	Border = Color3.fromRGB(44, 64, 53),
+	Text = Color3.fromRGB(232, 245, 237),
+	SubText = Color3.fromRGB(134, 164, 146),
+	Accent = Color3.fromRGB(74, 222, 128),
+})
+NovaUI.Themes.Sunset = mk({
+	Background = Color3.fromRGB(22, 14, 12),
+	Sidebar = Color3.fromRGB(28, 17, 14),
+	Surface = Color3.fromRGB(36, 22, 18),
+	Elevated = Color3.fromRGB(50, 31, 25),
+	Border = Color3.fromRGB(74, 47, 38),
+	Text = Color3.fromRGB(252, 240, 232),
+	SubText = Color3.fromRGB(178, 146, 130),
+	Accent = Color3.fromRGB(251, 146, 60),
+})
+NovaUI.ThemeOrder = { "Dark", "Midnight", "Ocean", "Forest", "Rose", "Sunset", "Light" }
+
 local currentTheme = NovaUI.Themes.Dark
+local currentThemeName = "Dark"
 local themeBinds = {}
 local windows = {}
 
@@ -111,7 +151,11 @@ end
 
 function NovaUI.SetTheme(theme)
 	if type(theme) == "string" then
-		theme = NovaUI.Themes[theme]
+		local name = theme
+		theme = NovaUI.Themes[name]
+		if theme then
+			currentThemeName = name
+		end
 	end
 	if type(theme) ~= "table" then
 		return
@@ -467,6 +511,107 @@ function Section:AddToggle(o)
 		return state
 	end
 	return obj
+end
+
+function Section:AddHeader(text)
+	local lbl = new("TextLabel", {
+		Size = UDim2.new(1, 0, 0, 22),
+		Text = string.upper(tostring(text or "")),
+		Font = FONT_BOLD,
+		TextSize = 11,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextYAlignment = Enum.TextYAlignment.Bottom,
+		LayoutOrder = self:_order(),
+		Parent = self.Items,
+	})
+	color(lbl, "TextColor3", "SubText")
+	return {
+		Instance = lbl,
+		SetText = function(_, t)
+			lbl.Text = string.upper(tostring(t))
+		end,
+	}
+end
+
+function Section:AddCheckbox(o)
+	o = o or {}
+	local state = o.Default == true
+	local row = new("TextButton", {
+		Size = UDim2.new(1, 0, 0, 30),
+		BackgroundTransparency = 1,
+		LayoutOrder = self:_order(),
+		Parent = self.Items,
+	})
+	local box = new("Frame", {
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0, 0, 0.5, 0),
+		Size = UDim2.fromOffset(20, 20),
+		Parent = row,
+	})
+	corner(box, 6)
+	stroke(box, "Border")
+	local tick = new("TextLabel", {
+		Size = UDim2.fromScale(1, 1),
+		Text = "✓",
+		Font = FONT_BOLD,
+		TextSize = 14,
+		TextColor3 = WHITE,
+		Parent = box,
+	})
+	local label = new("TextLabel", {
+		Position = UDim2.new(0, 30, 0, 0),
+		Size = UDim2.new(1, -30, 1, 0),
+		Text = o.Text or "Checkbox",
+		Font = FONT_MED,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Parent = row,
+	})
+	color(label, "TextColor3", "Text")
+	local function render(animated)
+		local t = currentTheme
+		apply(box, { BackgroundColor3 = state and t.Accent or t.Elevated }, animated, 0.15)
+		apply(tick, { TextTransparency = state and 0 or 1 }, animated, 0.15)
+	end
+	onTheme(box, function()
+		render(false)
+	end)
+	row.MouseButton1Click:Connect(function()
+		state = not state
+		render(true)
+		fire(o.Callback, state)
+	end)
+	local obj = { Instance = row }
+	function obj:Set(v, silent)
+		state = v == true
+		render(true)
+		if not silent then
+			fire(o.Callback, state)
+		end
+	end
+	function obj:Get()
+		return state
+	end
+	return obj
+end
+
+function Section:AddButtonRow(buttons)
+	buttons = buttons or {}
+	local row = new("Frame", {
+		Size = UDim2.new(1, 0, 0, 36),
+		BackgroundTransparency = 1,
+		LayoutOrder = self:_order(),
+		Parent = self.Items,
+	})
+	list(row, 8, Enum.FillDirection.Horizontal)
+	local sub = setmetatable({ Items = row, Window = self.Window, _n = 0 }, Section)
+	local n = math.max(#buttons, 1)
+	local objs = {}
+	for _, b in ipairs(buttons) do
+		local obj = sub:AddButton({ Text = b.Text, Style = b.Style or "Secondary", Callback = b.Callback })
+		obj.Instance.Size = UDim2.new(1 / n, -(8 * (n - 1)) / n, 1, 0)
+		table.insert(objs, obj)
+	end
+	return objs
 end
 
 function Section:AddSlider(o)
@@ -1284,6 +1429,21 @@ function Window:SetMinimized(v)
 	if self._minBtn then
 		self._minBtn.Text = self.Minimized and "□" or "–"
 	end
+	if self._grip then
+		self._grip.Visible = not self.Minimized
+	end
+end
+
+function Window:Resize(w, h)
+	w = math.clamp(w, 440, 1100)
+	h = math.clamp(h, 300, 800)
+	self._size = Vector2.new(w, h)
+	self._shell.Size = UDim2.fromOffset(w, self.Minimized and 52 or h)
+	self._body.Size = UDim2.new(1, 0, 0, h)
+end
+
+function Window:SetToggleKey(key)
+	self._toggleKey = key
 end
 
 function Window:ToggleMinimized()
@@ -1534,14 +1694,16 @@ function NovaUI.CreateWindow(o)
 
 	-- Shell holds shadow + main so both scale/drag together
 	local shell = new("Frame", {
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0.5, -size.Y / 2),
+		AnchorPoint = Vector2.new(0, 0),
+		Position = UDim2.new(0.5, -size.X / 2, 0.5, -size.Y / 2),
 		Size = UDim2.fromOffset(size.X, size.Y),
 		BackgroundTransparency = 1,
 		Parent = gui,
 	})
 	self._shell = shell
 	self._size = size
+	self._defaultSize = size
+	self._toggleKey = toggleKey
 	local uiScale = new("UIScale", { Parent = shell })
 	self._uiScale = uiScale
 
@@ -1551,6 +1713,7 @@ function NovaUI.CreateWindow(o)
 	stroke(main, "Border")
 	self._main = main
 	local body = new("Frame", { Size = UDim2.new(1, 0, 0, size.Y), BackgroundTransparency = 1, Parent = main })
+	self._body = body
 
 	-- Sidebar
 	local SIDEBAR_W = 164
@@ -1742,6 +1905,40 @@ function NovaUI.CreateWindow(o)
 	makeDraggable(topbar, shell, connect)
 	makeDraggable(head, shell, connect)
 
+	-- resize grip (bottom-right corner)
+	local grip = new("TextButton", {
+		AnchorPoint = Vector2.new(1, 1),
+		Position = UDim2.new(1, -3, 1, -3),
+		Size = UDim2.fromOffset(18, 18),
+		BackgroundTransparency = 1,
+		Text = "◢",
+		TextSize = 11,
+		ZIndex = 20,
+		Parent = main,
+	})
+	color(grip, "TextColor3", "SubText")
+	self._grip = grip
+	local resizing, rStart, rSize = false, nil, nil
+	grip.InputBegan:Connect(function(input)
+		if isPress(input) and not self.Minimized then
+			resizing = true
+			rStart = input.Position
+			rSize = self._size
+			input.Changed:Connect(function()
+				if input.UserInputState == Enum.UserInputState.End then
+					resizing = false
+				end
+			end)
+		end
+	end)
+	self:_connect(UserInputService.InputChanged, function(input)
+		if resizing and isMove(input) then
+			local d = input.Position - rStart
+			local sc = math.max(uiScale.Scale, 0.1)
+			self:Resize(rSize.X + d.X / sc, rSize.Y + d.Y / sc)
+		end
+	end)
+
 	-- Notifications
 	local holder = new("Frame", {
 		AnchorPoint = Vector2.new(1, 1),
@@ -1776,7 +1973,7 @@ function NovaUI.CreateWindow(o)
 	local function updateScale()
 		local cam = Workspace.CurrentCamera
 		local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
-		self._baseScale = math.clamp(math.min((vp.X - 24) / size.X, (vp.Y - 24) / size.Y), 0.45, 1)
+		self._baseScale = math.clamp(math.min((vp.X - 24) / self._size.X, (vp.Y - 24) / self._size.Y), 0.45, 1)
 		if self.Visible then
 			uiScale.Scale = self._baseScale
 		end
@@ -1788,7 +1985,7 @@ function NovaUI.CreateWindow(o)
 
 	-- Toggle key
 	self:_connect(UserInputService.InputBegan, function(input, gpe)
-		if not gpe and input.KeyCode == toggleKey then
+		if not gpe and input.KeyCode == self._toggleKey then
 			self:Toggle()
 		end
 	end)
@@ -1813,6 +2010,9 @@ function NovaUI.Load(title, options)
 	local window = NovaUI.CreateWindow(opts)
 
 	local TabLibrary = { Window = window }
+	local flags = {}
+	TabLibrary.Flags = flags
+	print("[NovaUI] v" .. NovaUI.Version .. " loaded")
 
 	function TabLibrary.AddPage(pageTitle, searchBar, icon)
 		if searchBar == nil then
@@ -1897,12 +2097,30 @@ function NovaUI.Load(title, options)
 
 		local PageLibrary = {}
 
+		local function reg(kind, text, obj)
+			flags[tostring(text)] = { kind = kind, obj = obj }
+			return obj
+		end
+
+		function PageLibrary.AddSection(title)
+			return host(title, "HEADER", false, false):AddHeader(title)
+		end
+
 		function PageLibrary.AddButton(text, callback, style)
 			return host(text, "BUTTON", false, true):AddButton({
 				Text = tostring(text),
 				Callback = callback,
 				Style = type(style) == "string" and style or nil,
 			})
+		end
+
+		-- buttons = { {Text = "A", Callback = fn, Style = "Primary"}, {Text = "B", ...} }
+		function PageLibrary.AddButtonRow(buttons)
+			local names = {}
+			for _, b in ipairs(buttons or {}) do
+				table.insert(names, tostring(b.Text))
+			end
+			return host(table.concat(names, " "), "BUTTONROW", false, true):AddButtonRow(buttons)
 		end
 
 		function PageLibrary.AddLabel(text)
@@ -1914,11 +2132,19 @@ function NovaUI.Load(title, options)
 		end
 
 		function PageLibrary.AddToggle(text, default, callback)
-			return host(text, "TOGGLE", true, true):AddToggle({
+			return reg("toggle", text, host(text, "TOGGLE", true, true):AddToggle({
 				Text = tostring(text),
 				Default = default,
 				Callback = callback,
-			})
+			}))
+		end
+
+		function PageLibrary.AddCheckbox(text, default, callback)
+			return reg("checkbox", text, host(text, "CHECKBOX", true, true):AddCheckbox({
+				Text = tostring(text),
+				Default = default,
+				Callback = callback,
+			}))
 		end
 
 		function PageLibrary.AddSlider(text, cfg, callback)
@@ -1929,7 +2155,7 @@ function NovaUI.Load(title, options)
 			if min > max then
 				min, max = max, min
 			end
-			return host(text, "SLIDER", true, true):AddSlider({
+			return reg("slider", text, host(text, "SLIDER", true, true):AddSlider({
 				Text = tostring(text),
 				Min = min,
 				Max = max,
@@ -1937,7 +2163,7 @@ function NovaUI.Load(title, options)
 				Increment = cfg.Increment or cfg.increment or 1,
 				Suffix = cfg.Suffix or cfg.suffix,
 				Callback = callback,
-			})
+			}))
 		end
 
 		function PageLibrary.AddDropdown(text, cfg, callback)
@@ -1947,41 +2173,41 @@ function NovaUI.Load(title, options)
 				table.insert(opts2, v)
 			end
 			local multi = cfg.Multipleselection == true or cfg.MultipleSelection == true or cfg.Multi == true
-			return host(text, "DROPDOWN", false, true):AddDropdown({
+			return reg("dropdown", text, host(text, "DROPDOWN", false, true):AddDropdown({
 				Text = tostring(text),
 				Options = opts2,
 				Multi = multi,
 				Default = cfg.Default,
 				Placeholder = cfg.Placeholder,
 				Callback = callback,
-			})
+			}))
 		end
 
 		function PageLibrary.AddColourPicker(text, default, callback)
-			return host(text, "COLOURPICKER", true, true):AddColourPicker({
+			return reg("colour", text, host(text, "COLOURPICKER", true, true):AddColourPicker({
 				Text = tostring(text),
 				Default = default,
 				Callback = callback,
-			})
+			}))
 		end
 		PageLibrary.AddColorPicker = PageLibrary.AddColourPicker
 
 		function PageLibrary.AddInput(text, placeholder, callback, numeric)
-			return host(text, "INPUT", true, true):AddInput({
+			return reg("input", text, host(text, "INPUT", true, true):AddInput({
 				Text = tostring(text),
 				Placeholder = placeholder,
 				Numeric = numeric,
 				Callback = callback,
-			})
+			}))
 		end
 
 		function PageLibrary.AddKeybind(text, default, callback, onChanged)
-			return host(text, "KEYBIND", true, true):AddKeybind({
+			return reg("keybind", text, host(text, "KEYBIND", true, true):AddKeybind({
 				Text = tostring(text),
 				Default = default,
 				Callback = callback,
 				OnChanged = onChanged,
-			})
+			}))
 		end
 
 		function PageLibrary.AddProgress(text, value)
@@ -2013,6 +2239,104 @@ function NovaUI.Load(title, options)
 		window:Destroy()
 	end
 	TabLibrary.Close = TabLibrary.Destroy
+	function TabLibrary.SetToggleKey(k)
+		window:SetToggleKey(k)
+	end
+	function TabLibrary.Resize(w, h)
+		window:Resize(w, h)
+	end
+
+	-- Config: values of every toggle / checkbox / slider / dropdown / colour / input / keybind,
+	-- keyed by the element's text. Use ExportConfig()/ImportConfig() for a JSON string.
+	function TabLibrary.GetConfig()
+		local out = {}
+		for name, f in pairs(flags) do
+			local v = f.obj:Get()
+			if f.kind == "colour" then
+				v = { math.floor(v.R * 255 + 0.5), math.floor(v.G * 255 + 0.5), math.floor(v.B * 255 + 0.5) }
+			elseif f.kind == "keybind" then
+				v = v and v.Name or nil
+			end
+			out[name] = v
+		end
+		return out
+	end
+	function TabLibrary.LoadConfig(cfg)
+		for name, v in pairs(cfg or {}) do
+			local f = flags[name]
+			if f then
+				if f.kind == "colour" then
+					v = toColor3(v)
+				elseif f.kind == "keybind" then
+					local ok, key = pcall(function()
+						return Enum.KeyCode[v]
+					end)
+					v = ok and key or nil
+				end
+				f.obj:Set(v)
+			end
+		end
+	end
+	function TabLibrary.ExportConfig()
+		return HttpService:JSONEncode(TabLibrary.GetConfig())
+	end
+	function TabLibrary.ImportConfig(json)
+		local ok, data = pcall(function()
+			return HttpService:JSONDecode(json)
+		end)
+		if ok and type(data) == "table" then
+			TabLibrary.LoadConfig(data)
+			return true
+		end
+		return false
+	end
+
+	-- Ready-made settings page: theme, accent colour, toggle key, size, config, close
+	function TabLibrary.AddSettingsPage(title)
+		local P = TabLibrary.AddPage(title or "Settings", false, "⚙")
+		P.AddSection("Appearance")
+		local themeOpts = { Default = currentThemeName }
+		for _, n in ipairs(NovaUI.ThemeOrder) do
+			table.insert(themeOpts, n)
+		end
+		P.AddDropdown("Theme", themeOpts, function(name)
+			NovaUI.SetTheme(name)
+		end)
+		P.AddColourPicker("Accent colour", currentTheme.Accent, function(c)
+			NovaUI.SetAccent(c)
+		end)
+		P.AddSection("Window")
+		P.AddKeybind("Toggle key", window._toggleKey, nil, function(k)
+			window:SetToggleKey(k)
+		end)
+		P.AddButtonRow({
+			{ Text = "Reset size", Callback = function()
+				window:Resize(window._defaultSize.X, window._defaultSize.Y)
+			end },
+			{ Text = "Minimize", Callback = function()
+				window:ToggleMinimized()
+			end },
+		})
+		P.AddSection("Config")
+		P.AddButton("Export config (prints to Output)", function()
+			print(TabLibrary.ExportConfig())
+			window:Notify({ Title = "Config exported", Content = "Copy it from the Output window.", Type = "Success" })
+		end, "Secondary")
+		P.AddInput("Import config", "Paste JSON…", function(text)
+			if text and text ~= "" then
+				local ok = TabLibrary.ImportConfig(text)
+				window:Notify({
+					Title = ok and "Config imported" or "Invalid config",
+					Type = ok and "Success" or "Error",
+				})
+			end
+		end)
+		P.AddSection("Danger zone")
+		P.AddButton("Close UI", function()
+			window:Close()
+		end, "Danger")
+		return P
+	end
 	function TabLibrary.SetMinimized(v)
 		window:SetMinimized(v)
 	end
