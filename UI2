@@ -1273,6 +1273,34 @@ function Window:Toggle()
 	end
 end
 
+function Window:SetMinimized(v)
+	self.Minimized = (v == true)
+	tween(
+		self._shell,
+		{ Size = UDim2.fromOffset(self._size.X, self.Minimized and 52 or self._size.Y) },
+		0.28,
+		Enum.EasingStyle.Quint
+	)
+	if self._minBtn then
+		self._minBtn.Text = self.Minimized and "□" or "–"
+	end
+end
+
+function Window:ToggleMinimized()
+	self:SetMinimized(not self.Minimized)
+end
+
+function Window:Close()
+	if self._closing then
+		return
+	end
+	self._closing = true
+	tween(self._uiScale, { Scale = self._baseScale * 0.9 }, 0.15)
+	task.delay(0.15, function()
+		self:Destroy()
+	end)
+end
+
 function Window:Destroy()
 	for _, c in ipairs(self._conns) do
 		c:Disconnect()
@@ -1506,38 +1534,27 @@ function NovaUI.CreateWindow(o)
 
 	-- Shell holds shadow + main so both scale/drag together
 	local shell = new("Frame", {
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0.5, -size.Y / 2),
 		Size = UDim2.fromOffset(size.X, size.Y),
 		BackgroundTransparency = 1,
 		Parent = gui,
 	})
 	self._shell = shell
+	self._size = size
 	local uiScale = new("UIScale", { Parent = shell })
 	self._uiScale = uiScale
-
-	new("ImageLabel", {
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.new(1, 56, 1, 56),
-		Image = "rbxassetid://1316045217",
-		ImageColor3 = BLACK,
-		ImageTransparency = 0.6,
-		ScaleType = Enum.ScaleType.Slice,
-		SliceCenter = Rect.new(10, 10, 118, 118),
-		ZIndex = 0,
-		Parent = shell,
-	})
 
 	local main = new("Frame", { Size = UDim2.fromScale(1, 1), ClipsDescendants = true, Parent = shell })
 	corner(main, 12)
 	color(main, "BackgroundColor3", "Background")
 	stroke(main, "Border")
 	self._main = main
+	local body = new("Frame", { Size = UDim2.new(1, 0, 0, size.Y), BackgroundTransparency = 1, Parent = main })
 
 	-- Sidebar
 	local SIDEBAR_W = 164
-	local sidebar = new("Frame", { Size = UDim2.new(0, SIDEBAR_W, 1, 0), Parent = main })
+	local sidebar = new("Frame", { Size = UDim2.new(0, SIDEBAR_W, 1, 0), Parent = body })
 	corner(sidebar, 12)
 	color(sidebar, "BackgroundColor3", "Sidebar")
 	local patch = new("Frame", {
@@ -1643,12 +1660,12 @@ function NovaUI.CreateWindow(o)
 		Position = UDim2.new(0, SIDEBAR_W, 0, 0),
 		Size = UDim2.new(1, -SIDEBAR_W, 1, 0),
 		BackgroundTransparency = 1,
-		Parent = main,
+		Parent = body,
 	})
 	local topbar = new("Frame", { Size = UDim2.new(1, 0, 0, 52), BackgroundTransparency = 1, Parent = content })
 	local pageTitle = new("TextLabel", {
 		Position = UDim2.new(0, 20, 0, 0),
-		Size = UDim2.new(1, -70, 1, 0),
+		Size = UDim2.new(1, -100, 1, 0),
 		Font = FONT_BOLD,
 		TextSize = 16,
 		TextXAlignment = Enum.TextXAlignment.Left,
@@ -1664,39 +1681,49 @@ function NovaUI.CreateWindow(o)
 	})
 	color(topLine, "BackgroundColor3", "Border")
 
-	local closeBtn = new("TextButton", {
-		AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(1, -14, 0.5, 0),
-		Size = UDim2.fromOffset(28, 28),
-		Text = "✕",
-		TextSize = 13,
-		Font = FONT_MED,
-		Parent = topbar,
-	})
-	corner(closeBtn, 8)
-	local closeHover = false
-	onTheme(closeBtn, function(t)
-		closeBtn.BackgroundColor3 = t.Danger
-		closeBtn.BackgroundTransparency = closeHover and 0 or 1
-		closeBtn.TextColor3 = closeHover and WHITE or t.SubText
-	end)
-	local function closeRender()
-		local t = currentTheme
-		tween(closeBtn, {
-			BackgroundTransparency = closeHover and 0 or 1,
-			TextColor3 = closeHover and WHITE or t.SubText,
-		}, 0.12)
+	local function topButton(text, xOffset, hoverKey, onClick)
+		local b = new("TextButton", {
+			AnchorPoint = Vector2.new(1, 0.5),
+			Position = UDim2.new(1, xOffset, 0.5, 0),
+			Size = UDim2.fromOffset(28, 28),
+			Text = text,
+			TextSize = 14,
+			Font = FONT_MED,
+			Parent = topbar,
+		})
+		corner(b, 8)
+		local hov = false
+		local function render(animated)
+			local t = currentTheme
+			b.BackgroundColor3 = t[hoverKey]
+			local txt = t.SubText
+			if hov then
+				txt = (hoverKey == "Danger") and WHITE or t.Text
+			end
+			apply(b, { BackgroundTransparency = hov and 0 or 1, TextColor3 = txt }, animated, 0.12)
+		end
+		onTheme(b, function()
+			render(false)
+		end)
+		b.MouseEnter:Connect(function()
+			hov = true
+			render(true)
+		end)
+		b.MouseLeave:Connect(function()
+			hov = false
+			render(true)
+		end)
+		b.MouseButton1Click:Connect(onClick)
+		return b
 	end
-	closeBtn.MouseEnter:Connect(function()
-		closeHover = true
-		closeRender()
+
+	-- minimise: collapses to just the title bar (click again to restore)
+	self._minBtn = topButton("–", -48, "Elevated", function()
+		self:ToggleMinimized()
 	end)
-	closeBtn.MouseLeave:Connect(function()
-		closeHover = false
-		closeRender()
-	end)
-	closeBtn.MouseButton1Click:Connect(function()
-		self:Hide()
+	-- close: shrinks away and destroys the whole UI
+	topButton("✕", -14, "Danger", function()
+		self:Close()
 	end)
 
 	local pages = new("Frame", {
@@ -1984,6 +2011,10 @@ function NovaUI.Load(title, options)
 	end
 	function TabLibrary.Destroy()
 		window:Destroy()
+	end
+	TabLibrary.Close = TabLibrary.Destroy
+	function TabLibrary.SetMinimized(v)
+		window:SetMinimized(v)
 	end
 
 	return TabLibrary
